@@ -116,26 +116,6 @@ def rgbFromHex(color):
     blue = int(color[5:], 16)
     return (red, green, blue)
 
-def rightChannelColor(color):
-    # red-tint color for left channel of
-    # red-cyan anaglyph
-#    (red, green, blue) = rgbFromHex(color)
-#    gray = (red+green+blue)/3
-#    newGray = min(255, gray*2)
-    # I could not get this to work, so I resorted
-    # to black/white (rather, red/cyan) for 3DG:
-    return hexColor(255, 0, 0)
-
-def leftChannelColor(color):
-    # cyan-tint color for right channel of
-    # red-cyan anaglyph
-#    (red, green, blue) = rgbFromHex(color)
-#    gray = (red+green+blue)/2
-#    newGray = min(255, gray*2)
-    # I could not get this to work, so I resorted
-    # to black/white (rather, red/cyan) for 3DG:
-    return hexColor(0, 255, 255)
-
 def shrinkScreenSeg(x, h, otherX, otherH):
     if (abs(x) > abs(h)):
         newX = 1.0*mathSign(x)
@@ -1352,15 +1332,10 @@ class MazeGame(Animation):
         # check if facing wall
         startPoint = Point(0.5, 0.5)
         if (Seg(Point(0,1),Point(1,1)) in self.maze.segs):
-            secondCamStart = Point(0.5, 0.5 - self.cameraSep)
-            secondCamView = Point(0.5 + self.cameraLength, 0.5 - self.cameraSep)
             viewPoint = Point(0.5 + self.cameraLength, 0.5)
         else:
-            secondCamStart = Point(0.5 + self.cameraSep, 0.5)
-            secondCamView = Point(0.5 + self.cameraSep, 0.5 + self.cameraLength)
             viewPoint = Point(0.5, 0.5 + self.cameraLength)
         self.camera = Camera(Ray(startPoint, viewPoint))
-        self.secondCamera = Camera(Ray(secondCamStart, secondCamView))
         self.cameraVel = 0
         self.sideCameraVel = 0
         self.cameraRotVel = 0
@@ -1376,44 +1351,19 @@ class MazeGame(Animation):
 ######################
 
     def timerFired(self):
-        if (self.mode == "3D"):
-            self.screenSegs = set()
-            self.visibleSegs = set()
-            self.circularVisibleSegs = set()
-            (self.visibleSegs,
-             self.circularVisibleSegs) = self.firstPersonVisibleSegs(self.camera)
-            self.projectVisibleSegsToScreen(self.camera,
-                                            self.screenSegs,
-                                            self.visibleSegs)
-        elif (self.mode == "3DG"):
-            self.screenSegs = set()
-            self.secScreenSegs = set()
-            self.visibleSegs = set()
-            self.secVisibleSegs = set()
-            self.circularVisibleSegs = set()
-            self.secCircularVisibleSegs = set()
-            (self.visibleSegs, self.circularVisibleSegs) = \
-                                        self.firstPersonVisibleSegs(self.camera)
-            (self.secVisibleSegs, self.secCircularVisibleSegs) = \
-                    self.firstPersonVisibleSegs(self.secondCamera)
-            self.projectVisibleSegsToScreen(self.camera,
-                                            self.screenSegs,
-                                            self.visibleSegs)
-            self.projectVisibleSegsToScreen(self.secondCamera,
-                                            self.secScreenSegs,
-                                            self.secVisibleSegs)
-        elif (self.mode == "2D"):
-            self.topDownVisibleSegs()
+        self.screenSegs = set()
+        self.visibleSegs = set()
+        self.circularVisibleSegs = set()
+        (self.visibleSegs,
+         self.circularVisibleSegs) = self.firstPersonVisibleSegs(self.camera)
+        self.projectVisibleSegsToScreen(self.camera,
+                                        self.screenSegs,
+                                        self.visibleSegs)
         self.updateCamera()
         self.isWin()
         self.redrawAll()
         delay = 40 # ms
         self.canvas.after(delay, self.timerFired)
-
-    def topDownVisibleSegs(self):
-        eye = self.camera.viewRay.eye
-        possibleSegs = self.maze.cullSegs(eye)
-        self.circularVisibleSegs = obstructSegs(eye, possibleSegs)
 
     def firstPersonVisibleSegs(self, cam):
         # check if each seg in visibleSegs is within 90 degrees of cam.viewRay
@@ -1463,26 +1413,7 @@ class MazeGame(Animation):
             screenSegs.add(ScreenSeg(cam, seg))
 
     def updateCamera(self):
-        topDownModes = ["2D"]
-        firstPersonModes = ["3D", "3DG"]
-        if (self.mode in topDownModes):
-            self.topDownUpdateCamera()
-        elif (self.mode in firstPersonModes):
-            self.firstPersonUpdateCamera()
-        else:
-            assert(False), "Not a valid mode"
-
-
-    def topDownUpdateCamera(self):
-        self.camera.rotate(self.cameraRotVel)
-        self.secondCamera.rotate(self.cameraRotVel)
-        self.camera.translate(self.cameraVel)
-        self.secondCamera.translate(self.cameraVel)
-        if not self.cameraIsLegal():
-            # move back!
-            self.camera.translate(- self.cameraVel)
-            self.secondCamera.translate(- self.cameraVel)
-
+        self.firstPersonUpdateCamera()
 
     def firstPersonUpdateCamera(self):
         viewDir = Vector([self.camera.viewRay.dx, self.camera.viewRay.dy])
@@ -1494,23 +1425,17 @@ class MazeGame(Animation):
             oldNorm = max(velocity.norm(), sideVel.norm())
             newVel = newVel * (oldNorm/newVel.norm())
         self.camera.rotate(self.cameraRotVel)
-        self.secondCamera.rotate(self.cameraRotVel)
         self.camera.translate(newVel)
-        self.secondCamera.translate(newVel)
         if not self.cameraIsLegal():
             # move back!
             self.camera.translate(- newVel)
-            self.secondCamera.translate(- newVel)
 
 
     def cameraIsLegal(self):
         # check that camera is no more than 1.5*self.cameraLength
         # from any wall
-        cam1 = self.camera
-        cam2 = self.secondCamera
         for seg in self.circularVisibleSegs:
-            if (seg.withinDist(cam1.viewRay.eye,1.2*self.cameraLength) or
-                (seg.withinDist(cam2.viewRay.eye, 1.2*self.cameraLength))):
+            if (seg.withinDist(self.camera.viewRay.eye, 1.2*self.cameraLength)):
                 return False
         return True
 
@@ -1526,35 +1451,16 @@ class MazeGame(Animation):
         pass
 
     def keyPressed(self, event):
-        firstPersonModes = ["3D", "3DG"]
-        topDownModes = ["2D"]
-        if (self.mode in firstPersonModes):
-            self.firstPersonKeyPressed(event)
-        elif (self.mode in topDownModes):
-            self.topDownKeyPressed(event)
-        else:
-            assert(False), "not a valid mode"
+        self.firstPersonKeyPressed(event)
         if (event.keysym == "h"):
             # toggle help screen
             self.isHelp = not self.isHelp
         else:
             self.isHelp = False
         if (event.keysym == "r"):
-            self.mode = "3D"
             self.init()
             self.isHelp = False
             # restart
-        if (event.keysym == "1"):
-            self.mode = "2D"
-            self.cameraVel = Vector([0,0])
-        elif (event.keysym == "2"):
-            self.mode = "3D"
-            self.cameraVel = 0
-            self.sideCameraVel = 0
-        elif (event.keysym == "3"):
-            self.mode = "3DG"
-            self.cameraVel = 0
-            self.sideCameraVel = 0
 
 
     def firstPersonKeyPressed(self, event):
@@ -1577,33 +1483,8 @@ class MazeGame(Animation):
             # Next is page down
             self.sideCameraVel = - self.speed
 
-    def topDownKeyPressed(self, event):
-        up = ["Up", "w"]
-        down = ["Down", "s"]
-        left = ["Left", "a"]
-        right = ["Right", "d"]
-        if (event.keysym in up):
-            # up is down in TkInter
-            self.cameraVel = self.speed * Vector([0,-1])
-        elif (event.keysym in down):
-            # up is down in TkInter
-            self.cameraVel = self.speed * Vector([0,1])
-        elif (event.keysym in right):
-            self.cameraVel = self.speed * Vector([1,0])
-        elif (event.keysym in left):
-            self.cameraVel = self.speed * Vector([-1,0])
-        # ensure no more rotation
-        self.cameraRotVel = 0
-
     def keyReleased(self, event):
-        firstPersonModes = ["3D", "3DG"]
-        topDownModes = ["2D"]
-        if (self.mode in firstPersonModes):
-            return self.firstPersonKeyReleased(event)
-        elif (self.mode in topDownModes):
-            return self.topDownKeyReleased(event)
-        else:
-            assert(False), "not a valid mode"
+        return self.firstPersonKeyReleased(event)
 
     def firstPersonKeyReleased(self, event):
         translations = ["w", "s", "Up", "Down"]
@@ -1616,13 +1497,6 @@ class MazeGame(Animation):
         elif (event.keysym in rotations):
             self.cameraRotVel = 0
 
-    def topDownKeyReleased(self, event):
-        translations = ["Up", "Down", "Left", "Right",
-                        "w", "a", "s", "d"]
-        if (event.keysym in translations):
-            self.cameraVel = Vector([0,0])
-
-
 ######################
 ######## View ########
 ######################
@@ -1632,26 +1506,6 @@ class MazeGame(Animation):
         cy = self.height/2
         self.canvas.create_text(cx, cy, text="You Win!",
                                 font="Helvetica 36 bold")
-
-    def draw3DGGameOver(self):
-        # If you find yourself on a system where Tkinter text
-        # stippling works, then comment out:
-        self.drawGameOver()
-        # and uncomment the remainder of this function 
-        # (and install the dejavu font)
-#        cxLeft = self.width * (49.5/100)
-#        cxRight = self.width * (50.5/100)
-#        cy = self.height/2
-#        self.canvas.create_text(cxLeft, cy, text="You Win!",
-#                                font=("dejavu sans light", 36),
-#                                stipple="gray50",
-#                                fill=None,
-#                                offset="0,0")
-#        self.canvas.create_text(cxRight, cy, text="You Win!",
-#                                font=("dejavu sans light", 36),
-#                                stipple="gray50",
-#                                fill=hexColor(0,255,255),
-#                                offset="0,1")
 
     def drawHelp(self):
         cx = self.width/2
@@ -1668,17 +1522,11 @@ The maze will get greener""",
         self.canvas.create_text(leftcx, cy, text="""
         To move
         To sidestep
-        To switch to 2D mode
-                           3D mode
-                           3D with glasses
         To toggle help
         To restart""", font="Helvetica 18",fill="white")
         self.canvas.create_text(rightcx, cy, text="""
         WASD or arrow keys
         ,/. or PgUp/PgDown
-        1
-        2
-        3
         h
         r""", font="Helvetica 18",fill="white")
 
@@ -1687,55 +1535,14 @@ The maze will get greener""",
 
     def redrawAll(self):
         self.canvas.delete(ALL)
-        if (self.mode == "2D"):
-            self.redraw2D()
-        elif (self.mode == "3D"):
-            self.redraw3D()
-        elif (self.mode == "3DG"):
-            self.redraw3DG()
-        else:
-            assert(False), "no valid mode"
+        self.redraw3D()
         if (self.isHelp):
             self.drawHelp()
         elif (self.isGameOver):
-            if (self.mode == "3DG"):
-                self.draw3DGGameOver()
-            else:
-                self.drawGameOver()
-
-    def redraw2D(self):
-        eye = self.camera.viewRay.eye
-        segs = self.circularVisibleSegs
-        cx = self.width/2
-        cy = self.height/2
-        left = cx - (CELL_SIZE*(self.mazeCols - 1))/2
-        top = cy - (CELL_SIZE*(self.mazeRows - 1))/2
-        self.draw2DEye(left, top)
-        for s in segs:
-            self.canvas.create_line(left + CELL_SIZE*s.p1.x,
-                                    top + CELL_SIZE*s.p1.y,
-                                    left + CELL_SIZE*s.p2.x,
-                                    top + CELL_SIZE*s.p2.y,
-                                    fill=s.color, width=2)
-        if (DEBUG):
-            for s in self.maze.segs:
-                self.canvas.create_line(left + CELL_SIZE*s.p1.x,
-                                        top + CELL_SIZE*s.p1.y,
-                                        left + CELL_SIZE*s.p2.x,
-                                        top + CELL_SIZE*s.p2.y,
-                                        fill="black", width=1)
-
-    def draw2DEye(self, left, top):
-        eye = self.camera.viewRay.eye
-        target = self.camera.viewRay.target
-        x1 = left + CELL_SIZE*eye.x
-        y1 = top + CELL_SIZE*eye.y
-        x2 = left + CELL_SIZE*target.x
-        y2 = top + CELL_SIZE*target.y
-        self.canvas.create_line(x1, y1, x2, y2, arrow="last", fill="blue")
+            self.drawGameOver()
 
     def drawBackground(self):
-        background = hexColor(255,255,255) # better for red/cyan anaglyph
+        background = hexColor(255,255,255)
         self.canvas.create_rectangle(0, 0, self.width, self.height,
                                      fill=background, width=0)
 
@@ -1773,53 +1580,6 @@ The maze will get greener""",
                                        right, rightBot, left, leftBot,
                                        fill=s.color,
                                        outline="black")
-
-    def draw3DGChannel(self, channel):
-        # the wireframe 3DG idea was Nick Goman's
-        cx = self.width/2
-        cy = self.height/2
-        scaleX = (self.width / CAM_WIDTH)
-        scaleY = (self.height / CAM_HEIGHT)
-        if (channel == "right"):
-            screenSegs = self.screenSegs
-            shift = "0,0"
-        else:
-            screenSegs = self.secScreenSegs
-            shift = "0,1"
-        for s in screenSegs:
-            left = cx - s.x1*scaleX
-            right = cx - s.x2*scaleX
-            leftTop = cy + s.h1*scaleY
-            leftBot = cy - s.h1*scaleY
-            rightTop = cy + s.h2*scaleY
-            rightBot = cy - s.h2*scaleY
-            if (channel == "right"):
-                outlineColor = hexColor(255,0,0)
-            else:
-                outlineColor = hexColor(0,255,255)
-            if (s.color == "#ffffff"):
-                endColor = "#bbffbb"
-                self.canvas.create_polygon(left, leftTop, right, rightTop,
-                                           right, rightBot, left, leftBot,
-                                           width=0, fill=endColor)
-            self.canvas.create_line(left, leftTop, right, rightTop,
-                                    stipple="gray50", offset=shift,
-                                    fill=outlineColor,width=3)
-            self.canvas.create_line(right, rightTop, right, rightBot,
-                                    stipple="gray50", offset=shift,
-                                    fill=outlineColor,width=3)
-            self.canvas.create_line(right, rightBot, left, leftBot,
-                                    stipple="gray50", offset=shift,
-                                    fill=outlineColor,width=3)
-            self.canvas.create_line(left, leftBot, left, leftTop,
-                                    stipple="gray50", offset=shift,
-                                    fill=outlineColor,width=3)
-
-
-    def redraw3DG(self):
-        self.drawBackground() # white
-        self.draw3DGChannel("left")
-        self.draw3DGChannel("right")
 
 game = MazeGame(10, 1366, 768)
 game.run()
